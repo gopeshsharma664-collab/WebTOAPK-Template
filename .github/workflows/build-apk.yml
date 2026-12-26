@@ -1,0 +1,94 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - "WebToAPKProject.zip"
+      - ".github/workflows/build-apk.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+          yes | sdkmanager --licenses >/dev/null || true
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install image generation dependency
+        run: python -m pip install --upgrade Pillow
+
+      - name: Verify and extract project archive
+        run: |
+          test -f "$GITHUB_WORKSPACE/WebToAPKProject.zip"
+          mkdir -p project
+          unzip -q "$GITHUB_WORKSPACE/WebToAPKProject.zip" -d project
+
+      - name: Verify project structure
+        working-directory: project
+        run: |
+          test -f settings.gradle
+          test -f build.gradle
+          test -f app/build.gradle
+          test -f app-config.json
+          test -f scripts/validate_config.py
+          test -f scripts/generate_icons.py
+          test -f app/src/main/AndroidManifest.xml
+          test -f app/src/main/java/com/gopesh/webtoapk/MainActivity.kt
+          test -f app/src/main/assets/www/index.html
+          test -f app/src/main/assets/www/css/style.css
+          test -f app/src/main/assets/www/js/script.js
+          test -f app/src/main/res/drawable/app-icon.png
+          test -f app/src/main/res/drawable-nodpi/splash-screen.png
+          test ! -d app/src/main/res/mipmap-mdpi
+          test ! -d app/src/main/res/mipmap-hdpi
+          test ! -d app/src/main/res/mipmap-xhdpi
+          test ! -d app/src/main/res/mipmap-xxhdpi
+          test ! -d app/src/main/res/mipmap-xxxhdpi
+          test ! -d app/src/main/res/mipmap-anydpi-v26
+
+      - name: Validate app configuration
+        working-directory: project
+        run: python scripts/validate_config.py
+
+      - name: Generate launcher icons and splash resource
+        working-directory: project
+        run: python scripts/generate_icons.py
+
+      - name: Build debug APK
+        working-directory: project
+        run: gradle --no-daemon clean assembleDebug
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-APK
+          path: project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
