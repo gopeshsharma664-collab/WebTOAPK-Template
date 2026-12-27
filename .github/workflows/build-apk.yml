@@ -82,6 +82,7 @@ jobs:
           test -f app/src/main/assets/www/css/style.css
           test -f app/src/main/assets/www/js/script.js
           test -f app/src/main/res/drawable/app_icon.png
+          test -f app/src/main/res/values-v31/styles.xml
           test -f scripts/validate_config.py
           test -f scripts/generate_icons.py
 
@@ -89,6 +90,12 @@ jobs:
             echo 'ERROR: mipmap directories are forbidden in the source ZIP.'
             exit 1
           fi
+          if find app/src/main -type f -iname '*splash*' -print -quit | grep -q .; then
+            echo 'ERROR: custom splash assets are forbidden; Android native splash is used.'
+            exit 1
+          fi
+          grep -q 'hideStatusBar()' app/src/main/java/com/gopesh/webtoapk/MainActivity.kt
+          grep -q 'android:windowSplashScreenAnimatedIcon' app/src/main/res/values-v31/styles.xml
 
       - name: Validate source project
         working-directory: project
@@ -98,7 +105,7 @@ jobs:
         working-directory: project
         run: python scripts/generate_icons.py
 
-      - name: Verify generated resources and single splash
+      - name: Verify generated launcher resources and single native splash
         working-directory: project
         shell: bash
         run: |
@@ -107,7 +114,9 @@ jobs:
             test -s "app/src/main/res/drawable-${density}/app_icon.png"
           done
           test -z "$(find app/src/main/res -type d -name 'mipmap*' -print -quit)"
-          test -s app/src/main/assets/splash-screen.webp
+          test -s app/src/main/res/values-v31/styles.xml
+          test ! -e app/src/main/assets/splash-screen.webp
+          test ! -e app/src/main/assets/splash-screen.png
 
       - name: Build debug APK
         working-directory: project
