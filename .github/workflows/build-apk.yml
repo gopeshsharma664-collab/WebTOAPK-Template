@@ -17,6 +17,7 @@ jobs:
   build:
     name: Build WebToAPK
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -27,13 +28,22 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # Explicitly install platform-tools so setup-android does not
+      # try its obsolete default package named "tools".
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
 
-      - name: Install Android SDK 35
+      - name: Install Android SDK 35 packages
+        shell: bash
         run: |
+          set -euo pipefail
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "platform-tools"
 
       - name: Set up Gradle 8.9
         uses: gradle/actions/setup-gradle@v4
@@ -46,7 +56,9 @@ jobs:
           python-version: '3.12'
 
       - name: Install Pillow
-        run: python -m pip install --upgrade pip Pillow
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install Pillow
 
       - name: Extract project ZIP
         shell: bash
@@ -56,6 +68,28 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/project"
           unzip -q "$GITHUB_WORKSPACE/WebToAPKProject.zip" -d "$GITHUB_WORKSPACE/project"
 
+      - name: Verify required project files
+        working-directory: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f settings.gradle
+          test -f build.gradle
+          test -f app/build.gradle
+          test -f app/src/main/AndroidManifest.xml
+          test -f app/src/main/java/com/gopesh/webtoapk/MainActivity.kt
+          test -f app/src/main/assets/www/index.html
+          test -f app/src/main/assets/www/css/style.css
+          test -f app/src/main/assets/www/js/script.js
+          test -f app/src/main/res/drawable/app_icon.png
+          test -f scripts/validate_config.py
+          test -f scripts/generate_icons.py
+
+          if find app/src/main/res -type d -name 'mipmap*' -print -quit | grep -q .; then
+            echo 'ERROR: mipmap directories are forbidden in the source ZIP.'
+            exit 1
+          fi
+
       - name: Validate source project
         working-directory: project
         run: python scripts/validate_config.py
@@ -64,7 +98,7 @@ jobs:
         working-directory: project
         run: python scripts/generate_icons.py
 
-      - name: Verify generated resources and no mipmap
+      - name: Verify generated resources and single splash
         working-directory: project
         shell: bash
         run: |
