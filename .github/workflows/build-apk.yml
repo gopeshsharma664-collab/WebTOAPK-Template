@@ -1,0 +1,92 @@
+name: Build Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - master
+    paths:
+      - 'WebToAPKProject.zip'
+      - '.github/workflows/build-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build WebToAPK
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK 35
+        run: |
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Pillow
+        run: python -m pip install --upgrade pip Pillow
+
+      - name: Extract project ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -s "$GITHUB_WORKSPACE/WebToAPKProject.zip"
+          mkdir -p "$GITHUB_WORKSPACE/project"
+          unzip -q "$GITHUB_WORKSPACE/WebToAPKProject.zip" -d "$GITHUB_WORKSPACE/project"
+
+      - name: Validate source project
+        working-directory: project
+        run: python scripts/validate_config.py
+
+      - name: Generate launcher icon resources
+        working-directory: project
+        run: python scripts/generate_icons.py
+
+      - name: Verify generated resources and no mipmap
+        working-directory: project
+        shell: bash
+        run: |
+          set -euo pipefail
+          for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
+            test -s "app/src/main/res/drawable-${density}/app_icon.png"
+          done
+          test -z "$(find app/src/main/res -type d -name 'mipmap*' -print -quit)"
+          test -s app/src/main/assets/splash-screen.webp
+
+      - name: Build debug APK
+        working-directory: project
+        run: gradle --no-daemon --stacktrace clean assembleDebug
+
+      - name: Verify APK
+        working-directory: project
+        run: test -s app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Upload Android APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Android-APK
+          path: project/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
