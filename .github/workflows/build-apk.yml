@@ -3,9 +3,7 @@ name: Build Android APK
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
-      - master
+    branches: [main, master]
     paths:
       - 'WebToAPKProject.zip'
       - '.github/workflows/build-apk.yml'
@@ -28,14 +26,13 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # Explicitly install platform-tools so setup-android does not
-      # try its obsolete default package named "tools".
+      # Explicit package avoids setup-android's obsolete default "tools" package.
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
         with:
           packages: 'platform-tools'
 
-      - name: Install Android SDK 35 packages
+      - name: Install Android SDK 35
         shell: bash
         run: |
           set -euo pipefail
@@ -56,9 +53,7 @@ jobs:
           python-version: '3.12'
 
       - name: Install Pillow
-        run: |
-          python -m pip install --upgrade pip
-          python -m pip install Pillow
+        run: python -m pip install --upgrade pip Pillow
 
       - name: Extract project ZIP
         shell: bash
@@ -68,7 +63,7 @@ jobs:
           mkdir -p "$GITHUB_WORKSPACE/project"
           unzip -q "$GITHUB_WORKSPACE/WebToAPKProject.zip" -d "$GITHUB_WORKSPACE/project"
 
-      - name: Verify required project files
+      - name: Validate project and original website files
         working-directory: project
         shell: bash
         run: |
@@ -82,30 +77,32 @@ jobs:
           test -f app/src/main/assets/www/css/style.css
           test -f app/src/main/assets/www/js/script.js
           test -f app/src/main/res/drawable/app_icon.png
+          test -f app/src/main/res/drawable-nodpi/splash_screen.png
+          test -f app/src/main/res/drawable/splash_transparent.xml
           test -f app/src/main/res/values-v31/styles.xml
-          test -f scripts/validate_config.py
           test -f scripts/generate_icons.py
-
+          test -f scripts/validate_config.py
           if find app/src/main/res -type d -name 'mipmap*' -print -quit | grep -q .; then
             echo 'ERROR: mipmap directories are forbidden in the source ZIP.'
             exit 1
           fi
-          if find app/src/main -type f -iname '*splash*' -print -quit | grep -q .; then
-            echo 'ERROR: custom splash assets are forbidden; Android native splash is used.'
+          if find app/src/main/res -type f | grep -E '/mipmap[^/]*/' | grep -q .; then
+            echo 'ERROR: mipmap files are forbidden in the source ZIP.'
             exit 1
           fi
-          grep -q 'hideStatusBar()' app/src/main/java/com/gopesh/webtoapk/MainActivity.kt
-          grep -q 'android:windowSplashScreenAnimatedIcon' app/src/main/res/values-v31/styles.xml
+          grep -q 'file:///android_asset/www/index.html' app/src/main/java/com/gopesh/webtoapk/MainActivity.kt
+          grep -q 'hideStatusBar' app/src/main/java/com/gopesh/webtoapk/MainActivity.kt
+          grep -q 'splash_screen_generated' app/src/main/java/com/gopesh/webtoapk/MainActivity.kt
 
-      - name: Validate source project
+      - name: Run project validator
         working-directory: project
         run: python scripts/validate_config.py
 
-      - name: Generate launcher icon resources
+      - name: Generate launcher icons and the single PNG splash
         working-directory: project
         run: python scripts/generate_icons.py
 
-      - name: Verify generated launcher resources and single native splash
+      - name: Verify generated resources and no mipmap
         working-directory: project
         shell: bash
         run: |
@@ -113,10 +110,9 @@ jobs:
           for density in mdpi hdpi xhdpi xxhdpi xxxhdpi; do
             test -s "app/src/main/res/drawable-${density}/app_icon.png"
           done
+          test -s app/src/main/res/drawable-nodpi/splash_screen_generated.png
           test -z "$(find app/src/main/res -type d -name 'mipmap*' -print -quit)"
-          test -s app/src/main/res/values-v31/styles.xml
-          test ! -e app/src/main/assets/splash-screen.webp
-          test ! -e app/src/main/assets/splash-screen.png
+          test -s app/src/main/res/drawable/splash_transparent.xml
 
       - name: Build debug APK
         working-directory: project
