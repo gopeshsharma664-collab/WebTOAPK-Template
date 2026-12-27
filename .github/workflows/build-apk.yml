@@ -80,6 +80,10 @@ jobs:
           test -f app/src/main/res/drawable-nodpi/splash_screen.png
           test -f app/src/main/res/drawable/splash_transparent.xml
           test -f app/src/main/res/values-v31/styles.xml
+          if grep -R -n 'android:postSplashScreenTheme' app/src/main/res; then
+            echo 'ERROR: invalid Android postSplashScreenTheme attribute found.'
+            exit 1
+          fi
           test -f scripts/generate_icons.py
           test -f scripts/validate_config.py
           if find app/src/main/res -type d -name 'mipmap*' -print -quit | grep -q .; then
